@@ -112,3 +112,26 @@ def test_resumes_on_the_first_of_next_month_in_the_companys_zone():
     assert usage.resumes_on(ist, dt.datetime(2026, 12, 31, 20, 0, tzinfo=dt.UTC)) == dt.date(
         2027, 2, 1
     )
+
+
+def test_call_is_counted_in_the_month_used_for_its_cap_check(session_factory, two_companies):
+    a, _ = two_companies
+    ist = ZoneInfo("Asia/Kolkata")
+    before = dt.datetime(2026, 11, 30, 18, 29, tzinfo=dt.UTC)
+    after = dt.datetime(2026, 11, 30, 18, 30, tzinfo=dt.UTC)
+    now = before
+
+    class CrossMonth(Counting):
+        def call(self, system, messages, schema, max_tokens=0):
+            nonlocal now
+            now = after
+            return super().call(system, messages, schema, max_tokens=max_tokens)
+
+    provider = CrossMonth()
+    gateway = ModelGateway(session_factory, provider, clock=lambda: now, monthly_tokens=100)
+    assert gateway.complete(a, "brief_rewrite", "v1", {"x": 7}).guard == "passed"
+    assert provider.calls == 1
+
+    with session_factory() as s, tenant_scope(a):
+        assert usage.used_this_month(s, ist, before) == 500
+        assert usage.used_this_month(s, ist, after) == 0
