@@ -467,6 +467,8 @@ class ModelGateway:
             # provider until the 1st; callers fall back as for any unavailable draft (rule 4)
             # a company's own model (its key, its own server) is outside it (owner, 25 Nov 2026)
             company = Repo(s).get(Company, company_id)
+            # Account for the request in the same instant used for its cap decision.
+            call_started_at = self._now()
             if (
                 not own
                 and company is not None
@@ -475,7 +477,7 @@ class ModelGateway:
                     company.ai_cap_tokens,
                     self.monthly_tokens,
                     ZoneInfo(company.timezone),
-                    self._now(),
+                    call_started_at,
                 )
             ):
                 return Result(None, None, "capped")
@@ -517,6 +519,7 @@ class ModelGateway:
                     latency_ms=int((time.perf_counter() - t0) * 1000),
                     guard_result=guard,
                     own_key=own,
+                    created_at=call_started_at,
                 )
             )
             s.commit()
